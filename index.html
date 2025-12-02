@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Proctoring Demo Page - Debug</title>
+  <style>
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial;padding:20px;background:#f7f7fb;color:#111}
+    .card{background:white;border-radius:12px;padding:18px;box-shadow:0 6px 18px rgba(15,15,30,0.06);margin-bottom:16px}
+    h1{margin:0 0 8px;font-size:20px}
+    .question{font-size:18px;margin-bottom:12px}
+    .options label{display:block;margin:6px 0;padding:8px;border-radius:8px;border:1px solid #eee}
+    .debug{font-family:monospace;background:#0b1020;color:#e6f0ff;padding:12px;border-radius:8px;max-height:360px;overflow:auto}
+    .debug .entry{padding:6px 8px;border-bottom:1px dashed rgba(255,255,255,0.04)}
+    .controls{display:flex;gap:8px;margin-top:8px}
+    button{padding:8px 12px;border-radius:8px;border:0;background:#1f6feb;color:white;cursor:pointer}
+    small.note{color:#666}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Contoh Soal (Demo)</h1>
+    <div class="question">Ini contoh teksnya.</div>
+    <form id="quizForm" class="options">
+      <label><input type="radio" name="answer" value="a"> A. Pilihan A</label>
+      <label><input type="radio" name="answer" value="b"> B. Pilihan B</label>
+      <label><input type="radio" name="answer" value="c"> C. Pilihan C</label>
+      <label><input type="radio" name="answer" value="d"> D. Pilihan D</label>
+      <label><input type="radio" name="answer" value="e"> E. Pilihan E</label>
+      <div class="controls">
+        <button id="submitBtn" type="button">Submit</button>
+        <button id="clearBtn" type="button">Clear Logs</button>
+        <button id="exportBtn" type="button">Export Logs</button>
+      </div>
+    </form>
+    <small class="note">Catatan: ini halaman demo untuk menampilkan event yang bisa dikesampingkan atau dimanfaatkan oleh sistem proctoring berbasis web/lockdown. Batasan: tidak bisa membaca aplikasi lain tanpa client-level lockdown.</small>
+  </div>
+
+  <div class="card">
+    <h1>Debug / Event Log</h1>
+    <div id="debug" class="debug" aria-live="polite"></div>
+  </div>
+
+  <script>
+    // Simple logger to debug area
+    const debugEl = document.getElementById('debug');
+    const logs = [];
+    function ts(){ return new Date().toLocaleString(); }
+    function addLog(type, detail){
+      const entry = {time: new Date().toISOString(), type, detail};
+      logs.push(entry);
+      const div = document.createElement('div');
+      div.className = 'entry';
+      div.textContent = `[${ts()}] ${type} — ${detail}`;
+      debugEl.prepend(div);
+    }
+
+    // Form submit
+    document.getElementById('submitBtn').addEventListener('click', ()=>{
+      const f = document.getElementById('quizForm');
+      const data = new FormData(f);
+      const answer = data.get('answer');
+      addLog('submit','Answer='+ (answer||'<no answer>'));
+      alert('Answer submitted: '+(answer||'--'));
+    });
+
+    document.getElementById('clearBtn').addEventListener('click', ()=>{
+      logs.length = 0;
+      debugEl.innerHTML = '';
+      addLog('action','Logs cleared');
+    });
+
+    document.getElementById('exportBtn').addEventListener('click', ()=>{
+      const blob = new Blob([JSON.stringify(logs, null, 2)], {type:'application/json'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = 'proctor-logs.json';
+      a.click();
+      URL.revokeObjectURL(url);
+      addLog('action','Exported logs as proctor-logs.json');
+    });
+
+    // 1) Visibility / tab changes
+    document.addEventListener('visibilitychange', ()=>{
+      addLog('visibilitychange', document.visibilityState);
+    });
+
+    // 2) Focus / blur
+    window.addEventListener('focus', ()=> addLog('window.focus','Window gained focus'));
+    window.addEventListener('blur', ()=> addLog('window.blur','Window lost focus'));
+
+    // 3) Copy / Paste / Cut
+    ['copy','paste','cut'].forEach(ev=>{
+      document.addEventListener(ev, (e)=>{
+        addLog(ev, 'Selection: ' + (window.getSelection ? window.getSelection().toString().slice(0,120) : '<n/a>'));
+      });
+    });
+
+    // 4) Right-click / contextmenu
+    document.addEventListener('contextmenu', (e)=>{
+      addLog('contextmenu', 'At '+ e.clientX +','+ e.clientY);
+    });
+
+    // 5) Detect common devtools shortcuts (F12, Ctrl+Shift+I/J/C)
+    document.addEventListener('keydown', (e)=>{
+      const key = (e.key || '').toLowerCase();
+      if(e.key === 'F12' || (e.ctrlKey && e.shiftKey && ['i','j','c'].includes(key))){
+        addLog('devtools-shortcut', `key=${e.key} ctrl=${e.ctrlKey} shift=${e.shiftKey}`);
+      }
+      // detect inspect element via contextmenu + ctrl+shift+c sometimes - captured above
+    });
+
+    // 6) Resize / window size change
+    let lastSize = {w:window.innerWidth,h:window.innerHeight};
+    window.addEventListener('resize', ()=>{
+      addLog('resize', `inner=${window.innerWidth}x${window.innerHeight} outer=${window.outerWidth}x${window.outerHeight}`);
+      lastSize = {w:window.innerWidth,h:window.innerHeight};
+    });
+
+    // 7) Detect potential devtools open via dimension heuristics
+    let devtoolsOpen = false;
+    setInterval(()=>{
+      const widthDiff = window.outerWidth - window.innerWidth;
+      const heightDiff = window.outerHeight - window.innerHeight;
+      const likely = (widthDiff > 160 || heightDiff > 160);
+      if(likely && !devtoolsOpen){ devtoolsOpen = true; addLog('devtools-detected','likely open (diff '+widthDiff+'x'+heightDiff+')'); }
+      if(!likely && devtoolsOpen){ devtoolsOpen = false; addLog('devtools-detected','likely closed (diff '+widthDiff+'x'+heightDiff+')'); }
+    }, 700);
+
+    // 8) Page hide / unload (close tab)
+    window.addEventListener('beforeunload', (e)=>{
+      addLog('beforeunload', 'User is leaving / reloading page');
+      // allow default
+    });
+    window.addEventListener('pagehide', ()=> addLog('pagehide','pagehide fired (possibly navigation away or closing tab)'));
+
+    // 9) Fullscreen changes
+    ['fullscreenchange','webkitfullscreenchange','mozfullscreenchange','MSFullscreenChange'].forEach(ev=>{
+      document.addEventListener(ev, ()=> addLog('fullscreenchange', document.fullscreenElement ? 'entered' : 'exited'));
+    });
+
+    // 10) Detect virtual keyboard / mobile multitask via focus on inputs
+    window.addEventListener('resize', ()=>{
+      // on mobile the innerHeight may shrink when keyboard opens
+      // we already log resize; flag big innerHeight shrink as possible keyboard
+      // (heuristic)
+    });
+
+    // 11) Detect attempts to open developer tools by measuring console behavior
+    (function(){
+      const start = Date.now();
+      // This trick uses a debugger statement inside a timed loop - harmless heuristic
+      const detect = ()=>{
+        const t0 = Date.now();
+        for(let i=0;i<100000;i++){
+          // no-op loop
+        }
+        const t1 = Date.now();
+        if(t1 - t0 > 60){ // if blocked long time, devtools may be open (heuristic)
+          addLog('devtools-slow-detect', `loop-blocked ${t1-t0}ms`);
+        }
+      };
+      setInterval(detect, 3000);
+    })();
+
+    // 12) Detect attempts to open context menu then inspect element via right click + key
+    // already captured via 'contextmenu' and 'keydown'
+
+    // 13) Detect if user switches to other applications on mobile (visibility + blur suffice)
+
+    // 14) Detect opening accessibility of devtools via debugger statement in a toString override trick
+    // Note: many devtools-detection tricks are heuristic and false-positive prone. We log heuristics only.
+
+    // Initial log
+    addLog('init','Proctoring demo page loaded');
+    addLog('capabilities','This page logs visibility, focus, copy/paste, contextmenu, devtools heuristics, resize, unload, and form submit');
+  </script>
+</body>
+</html>
